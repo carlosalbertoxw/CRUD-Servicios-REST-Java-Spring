@@ -3,8 +3,8 @@
 Servicio REST con **Spring Boot 4** (Java 25): un CRUD de notas respaldado por
 MySQL, con autenticación por API key (hasheada, con revocación y expiración),
 notas privadas por cliente, migraciones de base de datos, paginación por keyset,
-búsqueda de texto completo, rate limiting, health checks, pruebas de integración
-y documentación OpenAPI interactiva.
+búsqueda de texto completo, rate limiting, health checks, pruebas unitarias y de
+integración y documentación OpenAPI interactiva.
 
 ## Requisitos
 
@@ -27,7 +27,9 @@ solo entonces arranca `api` (que sirve con el usuario de mínimo privilegio). La
 API queda en `http://localhost:8082` (ver [URLs útiles](#urls-útiles)).
 
 > Los proyectos hermanos en C# y PHP publican MySQL y la API en otros puertos
-> (3306/8080 y 3308/8081), así que los tres stacks pueden correr a la vez.
+> (3306/8080 y 3308/8081), así que los tres stacks pueden correr a la vez. Los
+> puertos se publican solo en `127.0.0.1`: la contraseña de root de MySQL está en
+> el repositorio, así que no conviene exponerla a la red local.
 
 ### Opción B — Desarrollo local con el SDK
 
@@ -97,7 +99,7 @@ WHERE last_used_at IS NULL OR last_used_at < UTC_TIMESTAMP() - INTERVAL 90 DAY;
 Notas operativas:
 
 - **Las keys se revocan, no se eliminan:** la FK de `notes.owner_key_id` impide el `DELETE` físico de una key con notas (a propósito — la revocación con `revoked_at` conserva la trazabilidad).
-- **Cache de keys:** las keys validadas se cachean en memoria (`authentication.key-cache-seconds`, 60 s por defecto), así el caso caliente autentica sin tocar la BD. El costo: una revocación tarda hasta ese TTL en surtir efecto.
+- **Cache de keys:** las keys validadas se cachean en memoria (`authentication.key-cache-seconds`, 60 s por defecto), así el caso caliente autentica sin tocar la BD. El costo: una revocación tarda hasta ese TTL en surtir efecto. Las entradas vencidas se purgan, así que el cache no crece aunque lleguen `key_id` inventados.
 
 Sin key válida (o con una revocada/expirada) la API responde `401` con
 `WWW-Authenticate: ApiKey`. Además hay **rate limiting** por IP (100
@@ -123,11 +125,17 @@ notas de otros clientes responden `404`.
 caracteres) y `text` (opcional, máx. 100.000 caracteres). Las respuestas
 incluyen `createdAt` y `updatedAt` en UTC con formato ISO-8601 y sufijo `Z`
 (p. ej. `2026-11-07T10:00:00Z`); los campos sin valor se devuelven como `null`.
-Los errores usan el formato **Problem Details** (RFC 9457,
-`application/problem+json`). Los cuerpos mayores a ~1 MB
-(`app.max-request-body-bytes`) se rechazan con `413`, también cuando llegan sin
-`Content-Length` (`Transfer-Encoding: chunked`). Todas las respuestas llevan
-`X-Content-Type-Options: nosniff`.
+Los errores, incluido el `404` de una nota que no existe, usan el formato
+**Problem Details** (RFC 9457, `application/problem+json`). Los cuerpos mayores a
+~1 MB (`app.max-request-body-bytes`) se rechazan con `413`, también cuando llegan
+sin `Content-Length` (`Transfer-Encoding: chunked`). Un `key_id` de más de 64
+caracteres (el tamaño de la columna) se rechaza con `401` sin consultar la BD.
+
+Todas las respuestas llevan `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy: frame-ancestors 'none'` (ninguna página, tampoco Swagger
+UI, se puede incrustar en un marco ajeno), `Referrer-Policy: no-referrer` y
+`X-Request-Id`, un identificador aleatorio de la petición que también aparece en
+sus líneas de log (campo `requestId`) para cruzar un error reportado con los logs.
 
 El listado usa **paginación por keyset** (costo constante en la BD sin importar
 la profundidad): `pageSize` (1–100, por defecto 20) y `afterId` (el `nextAfterId`
@@ -190,10 +198,12 @@ mvn verify -DskipUnitTests=true
 
 Las **pruebas unitarias** cubren la lógica que no necesita infraestructura:
 autenticación por API key (formato del encabezado, rutas públicas, secreto
-incorrecto, key_id publicado en la petición), cache de keys, rate limiting por
-IP (incluida la exención de los health checks), límite de tamaño del cuerpo
-(con y sin `Content-Length`), forzado de HTTPS/HSTS, respuestas Problem Details
-y las restricciones de validación del cuerpo de petición.
+incorrecto, key_id publicado en la petición), cache de keys (incluida la purga
+de entradas vencidas), rate limiting por IP (incluida la exención de los health
+checks), límite de tamaño del cuerpo (con y sin `Content-Length`), forzado de
+HTTPS/HSTS (con los health checks exentos), identificador de petición,
+respuestas Problem Details y las restricciones de validación del cuerpo de
+petición.
 
 Las **pruebas de integración** levantan un MySQL efímero con
 [Testcontainers](https://testcontainers.com/) (requiere Docker), le aplican las
@@ -216,9 +226,10 @@ mvn spotless:apply   # corrige
 ```
 
 En cada push, GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml))
-corre la auditoría de dependencias, el formato + las unitarias y las de
-integración. `integration-tests` depende de `unit-tests`: si la lógica básica
-está rota, no se gasta un contenedor MySQL en confirmarlo. Además,
+corre la auditoría de dependencias, el formato + las unitarias, las de
+integración y el build de la imagen Docker. `integration-tests` depende de
+`unit-tests`: si la lógica básica está rota, no se gasta un contenedor MySQL en
+confirmarlo. Además,
 [CodeQL](.github/workflows/codeql.yml) analiza el código en cada push y una vez
 por semana.
 
@@ -249,7 +260,8 @@ Cuando la auditoría falla, de preferible a último recurso:
 |---|---|---|
 | [Dependabot](.github/dependabot.yml) | Abre PRs de actualización de versiones | Semanal |
 | Dependabot (alertas) | Abre PRs ante un advisory de seguridad | Inmediato, sin depender del intervalo |
-| OSV-Scanner | Bloquea el merge si una dependencia vulnerable llega al build | En cada run de CI |
+| OSV-Scanner | Bloquea el merge si una dependencia vulnerable llega al build (check obligatorio de `master`) | En cada run de CI |
+| [Auto-merge](.github/workflows/dependabot-automerge.yml) | Fusiona los PRs de Dependabot de parche y menores cuando pasan los checks obligatorios (auditoría, formato, compilación y pruebas); las mayores se revisan a mano | En cada PR de Dependabot |
 
 ## Configuración
 
@@ -284,7 +296,9 @@ commitees. Ejecuta las migraciones como paso de despliegue (la imagen
 la API. La app asume TLS
 terminado en un reverse proxy: por defecto (`app.security.https-enforced=true`)
 redirige HTTP→HTTPS hacia los hosts de `app.security.allowed-hosts` y emite HSTS, y con `server.forward-headers-strategy=native`
-lee `X-Forwarded-*` **solo desde proxies confiables** — declara los tuyos en
+lee `X-Forwarded-*` **solo desde proxies confiables** (los health checks de
+`/actuator/health` no se redirigen, para que el orquestador pueda sondearlos por
+HTTP) — declara los tuyos en
 `server.tomcat.remoteip.internal-proxies` para que la IP del cliente (rate
 limiting) y el esquema sean los reales. El perfil `dev` (que siembra la key de
 desarrollo y desactiva el forzado de HTTPS) **no debe activarse en producción**:
@@ -296,13 +310,13 @@ allí las keys se crean con SQL.
 ├── docker-compose.yml               # Stack completo: MySQL 8.4 (UTC) + Flyway + API
 ├── Dockerfile                       # Imagen de la API (build Maven -> runtime JRE 25, jar en capas)
 ├── db/init-users.sql                # Usuario de aplicación con mínimo privilegio
-├── .github/workflows/               # CI (auditoría OSV, formato, unitarias, integración) y CodeQL
+├── .github/workflows/               # CI (auditoría OSV, formato, unitarias, integración, imagen), CodeQL y auto-merge de Dependabot
 ├── src/main/java/com/carlosalbertoxw/notes/
 │   ├── auth/                        # API key (hash SHA-256, revocación, cache, fail-closed) y @CurrentKeyId
 │   ├── config/                      # Registro de filtros y del resolver, OpenAPI, seed de desarrollo
 │   ├── data/                        # Repositorio de notas (Spring JDBC)
 │   ├── model/                       # Note, NoteRequest, NoteSummary, PagedResult
-│   └── web/                         # Controladores, filtros (HTTPS, cabeceras, tamaño, rate limiting), ProblemDetail
+│   └── web/                         # Controladores, filtros (id de petición, cabeceras, HTTPS, tamaño, rate limiting), ProblemDetail
 ├── src/main/resources/
 │   ├── application.yml              # Configuración (application-dev.yml: valores de desarrollo)
 │   └── db/migration/                # Migraciones Flyway (esquema)

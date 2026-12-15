@@ -63,6 +63,21 @@ class ApiKeyAuthFilterTest {
     }
 
     @Test
+    void rejectsKeyIdsLongerThanTheColumnWithoutQueryingTheRepository() throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockHttpServletRequest request = request("/api/notes");
+        request.addHeader(
+                ApiKeyAuthFilter.HEADER_NAME, "k".repeat(ApiKeyAuthFilter.MAX_KEY_ID_LENGTH + 1) + "." + SECRET);
+
+        filter.doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(401);
+        assertThat(keys.lookups).isEmpty();
+        assertThat(chain.getRequest()).isNull();
+    }
+
+    @Test
     void rejectsHeaderWithoutKeyIdSecretSeparator() throws Exception {
         for (String header : List.of("sin-separador", ".solo-secreto", "solo-id.", "   ")) {
             MockFilterChain chain = new MockFilterChain();
@@ -155,6 +170,7 @@ class ApiKeyAuthFilterTest {
         private ApiKey stored;
         private boolean failOnRegisterUse;
         private final List<String> registeredUses = new ArrayList<>();
+        private final List<String> lookups = new ArrayList<>();
 
         void store(ApiKey key) {
             this.stored = key;
@@ -162,6 +178,7 @@ class ApiKeyAuthFilterTest {
 
         @Override
         public Optional<ApiKey> getActiveKey(String keyId) {
+            lookups.add(keyId);
             return Optional.ofNullable(stored).filter(key -> key.keyId().equals(keyId));
         }
 

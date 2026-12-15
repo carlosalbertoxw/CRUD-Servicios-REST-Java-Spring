@@ -95,3 +95,15 @@ jobs:
           name: reportes-pruebas-integracion
           path: target/failsafe-reports/
           if-no-files-found: ignore
+
+  # Construye la imagen: un Dockerfile roto romperia "docker compose up", la
+  # forma principal de levantar el proyecto.
+  docker-build:
+    name: Build de la imagen Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construir imagen
+        run: docker build -t notes-api:ci .

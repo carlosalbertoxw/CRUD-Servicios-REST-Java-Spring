@@ -154,6 +154,7 @@ class NotesApiIT {
         ResponseEntity<String> response =
                 rest.exchange("/api/notes/999999", HttpMethod.GET, new HttpEntity<>(authHeaders()), String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
     }
 
     @Test
@@ -186,9 +187,12 @@ class NotesApiIT {
     }
 
     @Test
-    void responsesIncludeNoSniffHeader() {
+    void responsesIncludeSecurityHeadersAndRequestId() {
         ResponseEntity<String> response = rest.getForEntity("/actuator/health/liveness", String.class);
         assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getFirst("Content-Security-Policy")).isEqualTo("frame-ancestors 'none'");
+        assertThat(response.getHeaders().getFirst("Referrer-Policy")).isEqualTo("no-referrer");
+        assertThat(response.getHeaders().getFirst("X-Request-Id")).isNotBlank();
     }
 
     @Test

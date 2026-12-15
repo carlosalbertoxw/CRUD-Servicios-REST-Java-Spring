@@ -9,8 +9,9 @@ services:
       MYSQL_USER: notes_user          # usuario con DDL, reservado a las migraciones (Flyway)
       MYSQL_PASSWORD: notes_password
     # 3307 en el host para poder correr a la vez los proyectos C# (3306) y PHP (3308).
+    # Solo en este equipo: la contrasena de root es publica (esta en el repo).
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     volumes:
       - notes-mysql-data:/var/lib/mysql
       - ./db/init-users.sql:/docker-entrypoint-initdb.d/init-users.sql:ro
@@ -49,7 +50,7 @@ services:
       dockerfile: Dockerfile
     # 8082 en el host: el proyecto C# usa 8080 y el PHP 8081.
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     environment:
       SPRING_PROFILES_ACTIVE: dev
       DB_URL: "jdbc:mysql://mysql:3306/notes"

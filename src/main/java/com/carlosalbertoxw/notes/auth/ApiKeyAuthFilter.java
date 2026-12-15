@@ -34,6 +34,9 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
     /** Atributo de request donde el filtro deja el key_id del cliente autenticado. */
     public static final String KEY_ID_ATTRIBUTE = "authenticatedKeyId";
 
+    /** Longitud maxima de un key_id (columna api_keys.key_id, VARCHAR(64)). */
+    public static final int MAX_KEY_ID_LENGTH = 64;
+
     private static final Logger log = LoggerFactory.getLogger(ApiKeyAuthFilter.class);
 
     // Rutas exentas de autenticacion (documentacion, health checks y raiz).
@@ -65,6 +68,13 @@ public class ApiKeyAuthFilter extends OncePerRequestFilter {
         String[] parts = header.split("\\.", 2);
         if (parts.length != 2 || parts[0].isEmpty() || parts[1].isEmpty()) {
             challenge(response, "Formato invalido; se espera '" + HEADER_NAME + ": <key_id>.<secreto>'.");
+            return;
+        }
+
+        // Ningun key_id valido supera el tamano de la columna: se rechaza sin
+        // consultar la BD ni ocupar una entrada del cache con el.
+        if (parts[0].length() > MAX_KEY_ID_LENGTH) {
+            challenge(response, "API key invalida, revocada o expirada.");
             return;
         }
 

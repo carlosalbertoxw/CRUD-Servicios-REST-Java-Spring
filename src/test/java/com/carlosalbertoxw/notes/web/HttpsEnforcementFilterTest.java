@@ -80,6 +80,21 @@ class HttpsEnforcementFilterTest {
     }
 
     @Test
+    void healthChecksOverHttpAreNotRedirected() throws Exception {
+        for (String path : List.of("/actuator/health/liveness", "/actuator/health/readiness")) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            request.setServerName("10.0.0.5");
+            MockFilterChain chain = new MockFilterChain();
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            filter.doFilter(request, response, chain);
+
+            assertThat(chain.getRequest()).as("sonda %s", path).isNotNull();
+            assertThat(response.getStatus()).isEqualTo(200);
+        }
+    }
+
+    @Test
     void addsHstsHeaderAndContinuesWhenAlreadySecure() throws Exception {
         MockFilterChain chain = new MockFilterChain();
         MockHttpServletResponse response = new MockHttpServletResponse();

@@ -6,6 +6,7 @@ import com.carlosalbertoxw.notes.web.HttpsEnforcementFilter;
 import com.carlosalbertoxw.notes.web.ProblemResponder;
 import com.carlosalbertoxw.notes.web.RateLimitFilter;
 import com.carlosalbertoxw.notes.web.RateLimitProperties;
+import com.carlosalbertoxw.notes.web.RequestIdFilter;
 import com.carlosalbertoxw.notes.web.RequestSizeLimitFilter;
 import com.carlosalbertoxw.notes.web.SecurityHeadersFilter;
 import java.util.List;
@@ -18,7 +19,8 @@ import org.springframework.core.Ordered;
 /**
  * Registra los filtros en orden explicito:
  * <ol>
- *   <li>cabeceras de seguridad comunes ({@code nosniff}),</li>
+ *   <li>identificador de la peticion (cabecera y MDC de los logs),</li>
+ *   <li>cabeceras de seguridad comunes,</li>
  *   <li>HTTPS/HSTS (endurecimiento de transporte, opcional por configuracion),</li>
  *   <li>limite de tamano del cuerpo,</li>
  *   <li>rate limiting (protege incluso la autenticacion),</li>
@@ -29,9 +31,17 @@ import org.springframework.core.Ordered;
 public class FilterConfig {
 
     @Bean
+    public FilterRegistrationBean<RequestIdFilter> requestIdFilter() {
+        var registration = new FilterRegistrationBean<>(new RequestIdFilter());
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        registration.addUrlPatterns("/*");
+        return registration;
+    }
+
+    @Bean
     public FilterRegistrationBean<SecurityHeadersFilter> securityHeadersFilter() {
         var registration = new FilterRegistrationBean<>(new SecurityHeadersFilter());
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         registration.addUrlPatterns("/*");
         return registration;
     }
@@ -42,7 +52,7 @@ public class FilterConfig {
             @Value("${app.security.allowed-hosts:}") List<String> allowedHosts,
             ProblemResponder problems) {
         var registration = new FilterRegistrationBean<>(new HttpsEnforcementFilter(allowedHosts, problems));
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
         registration.addUrlPatterns("/*");
         registration.setEnabled(httpsEnforced);
         return registration;
@@ -52,7 +62,7 @@ public class FilterConfig {
     public FilterRegistrationBean<RequestSizeLimitFilter> requestSizeLimitFilter(
             @Value("${app.max-request-body-bytes:1048576}") long maxBytes, ProblemResponder problems) {
         var registration = new FilterRegistrationBean<>(new RequestSizeLimitFilter(maxBytes, problems));
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 3);
         registration.addUrlPatterns("/*");
         return registration;
     }

@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
@@ -54,10 +56,7 @@ public class NotesController {
     /** Obtiene una nota por su id, con su contenido completo. */
     @GetMapping("/{id}")
     public ResponseEntity<Note> get(@CurrentKeyId String ownerKeyId, @PathVariable int id) {
-        return repository
-                .getById(ownerKeyId, id)
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.notFound().build());
+        return repository.getById(ownerKeyId, id).map(ResponseEntity::ok).orElseThrow(NotesController::noteNotFound);
     }
 
     /** Crea una nota nueva. */
@@ -74,16 +73,26 @@ public class NotesController {
     @PutMapping("/{id}")
     public ResponseEntity<Void> update(
             @CurrentKeyId String ownerKeyId, @PathVariable int id, @Valid @RequestBody NoteRequest request) {
-        return repository.update(ownerKeyId, id, request)
-                ? ResponseEntity.noContent().build()
-                : ResponseEntity.notFound().build();
+        if (!repository.update(ownerKeyId, id, request)) {
+            throw noteNotFound();
+        }
+        return ResponseEntity.noContent().build();
     }
 
     /** Elimina una nota. */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@CurrentKeyId String ownerKeyId, @PathVariable int id) {
-        return repository.delete(ownerKeyId, id)
-                ? ResponseEntity.noContent().build()
-                : ResponseEntity.notFound().build();
+        if (!repository.delete(ownerKeyId, id)) {
+            throw noteNotFound();
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * 404 en formato Problem Details, como el resto de errores: Spring convierte
+     * la excepcion en un ProblemDetail (spring.mvc.problemdetails.enabled).
+     */
+    private static ResponseStatusException noteNotFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "La nota solicitada no existe.");
     }
 }

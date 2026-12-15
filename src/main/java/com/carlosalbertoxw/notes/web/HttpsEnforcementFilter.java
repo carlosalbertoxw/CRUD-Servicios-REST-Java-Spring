@@ -22,6 +22,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * el {@code Host} lo envia el cliente, y construir el {@code Location} con el sin
  * validarlo permitiria redirigir a un dominio ajeno (open redirect). Un host que no
  * esta en la lista recibe 400.
+ *
+ * <p>Los health checks quedan exentos: el orquestador los sondea por HTTP y
+ * apuntando a la IP del contenedor, que no esta en la lista de hosts.
  */
 public class HttpsEnforcementFilter extends OncePerRequestFilter {
 
@@ -36,6 +39,11 @@ public class HttpsEnforcementFilter extends OncePerRequestFilter {
                 .filter(host -> !host.isEmpty())
                 .toList();
         this.problems = problems;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return request.getRequestURI().startsWith(request.getContextPath() + "/actuator/health");
     }
 
     @Override

@@ -69,6 +69,21 @@ class CachedApiKeyRepositoryTest {
     }
 
     @Test
+    void purgesExpiredEntriesSoUnknownKeyIdsCannotFillTheMemory() throws Exception {
+        delegate.stored = null;
+        CachedApiKeyRepository repository = cacheWithTtl(0);
+        for (int i = 0; i < 1_000; i++) {
+            repository.getActiveKey("falsa-" + i);
+        }
+
+        // La purga corre como mucho una vez por segundo con TTL 0.
+        Thread.sleep(1_100);
+        repository.getActiveKey("otra");
+
+        assertThat(repository.cachedKeyCount()).isEqualTo(1);
+    }
+
+    @Test
     void registersUseOnlyOncePerTtlWindow() {
         CachedApiKeyRepository repository = cacheWithTtl(60);
 
